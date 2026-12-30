@@ -1,0 +1,3 @@
+{"login":"Log in","register":"Create account","verify":"Verify email","forgot":"Forgot password","reset":"Set new password","onboarding":"Set up your business",
+"email":"Email","password":"Password (10+ characters)","token":"Code from your email","name":"Business name","category":"Category","country":"Country","currency":"Currency","locale":"Language","contactPhone":"Contact phone",
+"checkEmail":"If the address is eligible, a code is on its way.","done":"Your business is ready. The dashboard is coming next.","error":"That didn't work. Check your details and try again.","many":"Too many attempts. Wait a few minutes.","other":"العربية"}

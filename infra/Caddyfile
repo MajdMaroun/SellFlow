@@ -1,0 +1,9 @@
+# Public entry point. Set your domain. Ports 3000 and 4000 must not be reachable from outside.
+sellflow.example.com {
+	handle /api/* {
+		reverse_proxy localhost:4000
+	}
+	handle {
+		reverse_proxy localhost:3000
+	}
+}

@@ -1,0 +1,7 @@
+@import "tailwindcss";
+:root { --bg:#eef2f4; --card:#fff; --ink:#132a36; --line:#c5d1d8; --brand:#0b6e75; --on:#fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg:#0e1a21; --card:#152630; --ink:#e4eef2; --line:#2f4754; --brand:#5cc4c4; --on:#08222a; color-scheme:dark; } }
+:root[data-theme=dark] { --bg:#0e1a21; --card:#152630; --ink:#e4eef2; --line:#2f4754; --brand:#5cc4c4; --on:#08222a; color-scheme:dark; }
+body { background:var(--bg); color:var(--ink); font-family:'IBM Plex Sans','IBM Plex Sans Arabic',sans-serif; }
+.field { width:100%; min-height:2.75rem; border:1px solid var(--line); border-radius:.5rem; background:var(--card); padding:0 .75rem; }
+@media print { button { display:none !important; } :root, :root[data-theme=dark] { --bg:#fff; --card:#fff; --ink:#000; --line:#999; color-scheme:light; } }
