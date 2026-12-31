@@ -2,42 +2,153 @@ import { HttpException, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { Redis } from 'ioredis';
 import pg from 'pg';
+import { BrevoClient } from '@getbrevo/brevo';
 import { hashToken } from './crypto.js';
 
 export const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL, max: Number(process.env.DB_POOL_SIZE ?? 20),
-  connectionTimeoutMillis: 5000, statement_timeout: 10_000,
+  connectionString: process.env.DATABASE_URL,
+  max: Number(process.env.DB_POOL_SIZE ?? 20),
+  connectionTimeoutMillis: 5000,
+  statement_timeout: 10_000,
 });
+
+const brevoApiKey = process.env.BREVO_API_KEY;
+const brevoSenderEmail = process.env.BREVO_SENDER_EMAIL;
+
+const brevo = brevoApiKey
+  ? new BrevoClient({
+      apiKey: brevoApiKey,
+      timeoutInSeconds: 15,
+      maxRetries: 2,
+    })
+  : null;
+
 export const mailer = {
   async send(to: string, kind: string, token: string): Promise<void> {
-    if (process.env.NODE_ENV !== 'development') throw new Error('No email provider configured');
-    console.log(`[dev email] ${kind} for ${to}: ${token}`);
+    const verification = kind === 'VERIFY_EMAIL';
+
+    const subject = verification
+      ? 'Verify your SellFlow email'
+      : 'Reset your SellFlow password';
+
+    const appOrigin = process.env.APP_ORIGIN;
+
+    if (!appOrigin) {
+      throw new Error('APP_ORIGIN is missing');
+    }
+
+    const origin = new URL(appOrigin);
+
+    if (
+      origin.protocol !== 'https:' &&
+      !(process.env.NODE_ENV === 'development' && origin.hostname === 'localhost')
+    ) {
+      throw new Error('APP_ORIGIN must use HTTPS outside local development');
+    }
+
+    const actionUrl = new URL(
+      verification ? '/verify-email' : '/reset-password',
+      origin,
+    );
+
+    actionUrl.searchParams.set('token', token);
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`[dev email] ${kind} for ${to}: ${actionUrl.toString()}`);
+      return;
+    }
+
+    if (!brevo || !brevoSenderEmail) {
+      throw new Error('Brevo email configuration is missing');
+    }
+
+    await brevo.transactionalEmails.sendTransacEmail({
+      sender: {
+        name: process.env.BREVO_SENDER_NAME || 'SellFlow',
+        email: brevoSenderEmail,
+      },
+      to: [{ email: to }],
+      subject,
+      textContent: `${subject}\n\nContinue here:\n${actionUrl.toString()}\n\nThis link expires in one hour.`,
+      htmlContent: `
+        <div style="font-family:Arial,sans-serif;max-width:500px;margin:auto">
+          <h2>${subject}</h2>
+          <p>
+            ${verification
+              ? 'Please verify your email address to activate your account.'
+              : 'You requested a password reset for your SellFlow account.'}
+          </p>
+          <p>
+            <a href="${actionUrl.toString()}"
+               style="display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px">
+              ${verification ? 'Verify Email' : 'Reset Password'}
+            </a>
+          </p>
+          <p>This link expires in one hour.</p>
+          <p>If you did not request this, you can ignore this email.</p>
+          <p>— SellFlow</p>
+        </div>
+      `,
+    });
   },
 };
-export const sessionToken = (req: Request) => /(?:^|; )sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
 
-export async function currentUser(req: Request): Promise<{ id: string; email: string }> {
+export const sessionToken = (req: Request) =>
+  /(?:^|; )sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+
+export async function currentUser(
+  req: Request,
+): Promise<{ id: string; email: string }> {
   const { rows } = await pool.query(
-    `SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
-    [hashToken(sessionToken(req) ?? '')]);
+    `SELECT u.id, u.email
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1
+       AND s.revoked_at IS NULL
+       AND s.expires_at > now()`,
+    [hashToken(sessionToken(req) ?? '')],
+  );
+
   if (!rows[0]) throw new UnauthorizedException();
+
   return rows[0];
 }
 
-// Redis shares limits between API instances. Without it (development), limits are per process.
-export const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 }) : null;
+// Redis shares limits between API instances.
+// Without it (development), limits are per process.
+export const redis = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 })
+  : null;
+
 const hits = new Map<string, { count: number; reset: number }>();
-export async function rateLimit(key: string, max = 10, windowMs = 15 * 60_000) {
+
+export async function rateLimit(
+  key: string,
+  max = 10,
+  windowMs = 15 * 60_000,
+) {
   let count: number;
+
   if (redis) {
-    const reply = await redis.multi().set(`rl:${key}`, 0, 'PX', windowMs, 'NX').incr(`rl:${key}`).exec();
+    const reply = await redis
+      .multi()
+      .set(`rl:${key}`, 0, 'PX', windowMs, 'NX')
+      .incr(`rl:${key}`)
+      .exec();
+
     count = Number(reply?.[1]?.[1]);
   } else {
     const now = Date.now();
     let entry = hits.get(key);
-    if (!entry || entry.reset < now) hits.set(key, (entry = { count: 0, reset: now + windowMs }));
+
+    if (!entry || entry.reset < now) {
+      hits.set(key, (entry = { count: 0, reset: now + windowMs }));
+    }
+
     count = ++entry.count;
   }
-  if (count > max) throw new HttpException('Too many attempts', 429);
+
+  if (count > max) {
+    throw new HttpException('Too many attempts', 429);
+  }
 }
