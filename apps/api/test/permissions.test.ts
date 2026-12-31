@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 const { authorize } = await import('../../../dist/common/permissions/permissions.js');
-const { pool } = await import('../../../dist/modules/auth/session.js');
+const { pool, redis } = await import('../../../dist/modules/auth/session.js');
 const { withTenant } = await import('../../../dist/common/tenant/with-tenant.js');
 
 test('roles and membership are enforced', async () => {
@@ -22,5 +22,6 @@ test('roles and membership are enforced', async () => {
     await assert.rejects(run(outsider, 'business.read'), /Forbidden/);
   } finally {
     await pool.end();
+    await redis?.quit();
   }
 });

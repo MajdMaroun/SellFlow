@@ -9,8 +9,9 @@ import { OrdersController } from './modules/orders/controller.js';
 import { PaymentsController } from './modules/payments/controller.js';
 import { InvoicesController } from './modules/invoices/controller.js';
 import { DashboardController } from './modules/dashboard/controller.js';
+import { HealthController } from './modules/health/controller.js';
 
-@Module({ controllers: [AppController, ProductsController, CustomersController, OrdersController, PaymentsController, InvoicesController, DashboardController] })
+@Module({ controllers: [AppController, ProductsController, CustomersController, OrdersController, PaymentsController, InvoicesController, DashboardController, HealthController] })
 class AppModule {}
 
 export async function createApp() {

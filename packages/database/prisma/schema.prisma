@@ -1,78 +1,330 @@
-// Mirrors migrations/0001_foundation. Row-level security and grants live only in SQL.
+// Mirrors the application database tables created by SQL migrations.
+// SQL migrations remain the source of truth.
+// RLS policies, grants, and CHECK constraints remain SQL-managed.
+
 datasource db {
   provider = "postgresql"
 }
+
 generator client {
   provider = "prisma-client-js"
 }
+
 enum Role {
   OWNER
   ADMIN
   MANAGER
   EMPLOYEE
+
   @@map("role")
 }
+
 model User {
   id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email           String       @unique
   passwordHash    String       @map("password_hash")
   emailVerifiedAt DateTime?    @map("email_verified_at") @db.Timestamptz
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
   sessions        Session[]
   tokens          AuthToken[]
   memberships     Membership[]
   auditLogs       AuditLog[]
+  stockMovements  StockMovement[]
+  orderHistory    OrderHistory[]
+  payments        Payment[]
+
   @@map("users")
 }
+
 model Session {
   tokenHash String    @id @map("token_hash")
   userId    String    @map("user_id") @db.Uuid
   expiresAt DateTime  @map("expires_at") @db.Timestamptz
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "sessions_user_idx")
   @@map("sessions")
 }
+
 model AuthToken {
   tokenHash String    @id @map("token_hash")
   userId    String    @map("user_id") @db.Uuid
   type      String
   expiresAt DateTime  @map("expires_at") @db.Timestamptz
   usedAt    DateTime? @map("used_at") @db.Timestamptz
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "auth_tokens_user_idx")
   @@map("auth_tokens")
 }
+
 model Business {
-  id           String       @id @db.Uuid
+  id           String   @id @db.Uuid
   name         String
-  slug         String       @unique
+  slug         String   @unique
   category     String?
-  country      String       @db.Char(2)
-  currency     String       @default("USD") @db.Char(3)
-  timezone     String       @default("Asia/Beirut")
-  locale       String       @default("en")
-  logoKey      String?      @map("logo_key")
-  contactPhone String?      @map("contact_phone")
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  memberships  Membership[]
-  auditLogs    AuditLog[]
+  country      String   @db.Char(2)
+  currency     String   @default("USD") @db.Char(3)
+  timezone     String   @default("Asia/Beirut")
+  locale       String   @default("en")
+  logoKey      String?  @map("logo_key")
+  contactPhone String?  @map("contact_phone")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  memberships    Membership[]
+  auditLogs      AuditLog[]
+  products       Product[]
+  customers      Customer[]
+  orderCounters  OrderCounter?
+  orders         Order[]
+  invoiceCounters InvoiceCounter?
+
   @@map("businesses")
 }
+
 model Membership {
-  businessId String   @map("business_id") @db.Uuid
-  userId     String   @map("user_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
   role       Role
-  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
   @@id([businessId, userId])
+  @@index([userId], map: "memberships_user_idx")
   @@map("memberships")
 }
+
 model AuditLog {
   id         BigInt   @id @default(autoincrement())
   businessId String   @map("business_id") @db.Uuid
   actorId    String?  @map("actor_id") @db.Uuid
   action     String
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-  business   Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  actor      User?    @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actor    User?    @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId, createdAt(sort: Desc)], map: "audit_logs_business_idx")
   @@map("audit_logs")
+}
+
+model Product {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  name        String
+  description String?
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variants Variant[]
+
+  @@unique([businessId, id])
+  @@index([businessId, createdAt(sort: Desc)])
+  @@map("products")
+}
+
+model Variant {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String  @map("business_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  sku        String
+  label      String  @default("")
+  costMinor  BigInt? @map("cost_minor")
+  priceMinor BigInt  @map("price_minor")
+  onHand     Int     @default(0) @map("on_hand")
+  reserved   Int     @default(0)
+  lowStockAt Int     @default(0) @map("low_stock_at")
+
+  product        Product         @relation(fields: [businessId, productId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  stockMovements StockMovement[]
+  orderItems     OrderItem[]
+
+  @@unique([businessId, sku])
+  @@unique([businessId, id])
+  @@index([businessId, productId])
+  @@map("variants")
+}
+
+model StockMovement {
+  id              BigInt    @id @default(autoincrement())
+  businessId      String    @map("business_id") @db.Uuid
+  variantId       String    @map("variant_id") @db.Uuid
+  previousQty     Int       @map("previous_qty")
+  newQty          Int       @map("new_qty")
+  reason          String
+  userId          String    @map("user_id") @db.Uuid
+  idempotencyKey  String    @map("idempotency_key") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  previousReserved Int?     @map("previous_reserved")
+  newReserved     Int?      @map("new_reserved")
+  orderId         String?   @map("order_id") @db.Uuid
+
+  variant Variant @relation(fields: [businessId, variantId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, variantId, id(sort: Desc)])
+  @@index([userId], map: "stock_movements_user_id_idx")
+  @@map("stock_movements")
+}
+
+model Customer {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  fullName   String   @map("full_name")
+  phone      String
+  email      String?
+  address    String?
+  city       String?
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  orders   Order[]
+
+  @@unique([businessId, phone])
+  @@unique([businessId, id])
+  @@index([businessId, createdAt(sort: Desc)])
+  @@map("customers")
+}
+
+model OrderCounter {
+  businessId String @id @map("business_id") @db.Uuid
+  last       Int
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("order_counters")
+}
+
+model Order {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  number         Int
+  customerId     String   @map("customer_id") @db.Uuid
+  status         String   @default("NEW")
+  currency       String   @db.Char(3)
+  subtotalMinor  BigInt   @map("subtotal_minor")
+  discountMinor  BigInt   @map("discount_minor")
+  deliveryMinor  BigInt   @map("delivery_minor")
+  totalMinor     BigInt   @map("total_minor")
+  notes          String   @default("")
+  idempotencyKey String   @map("idempotency_key") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  business  Business      @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer  Customer      @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  items     OrderItem[]
+  history   OrderHistory[]
+  payments  Payment[]
+  delivery  Delivery?
+  invoice   Invoice?
+
+  @@unique([businessId, number])
+  @@unique([businessId, idempotencyKey])
+  @@unique([businessId, id])
+  @@index([businessId, status, createdAt(sort: Desc)])
+  @@index([businessId, customerId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  orderId    String @map("order_id") @db.Uuid
+  variantId  String @map("variant_id") @db.Uuid
+  name       String
+  priceMinor BigInt @map("price_minor")
+  costMinor  BigInt? @map("cost_minor")
+  quantity   Int
+
+  order   Order   @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  variant Variant @relation(fields: [businessId, variantId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId, orderId], map: "order_items_business_id_order_id_idx")
+  @@index([businessId, variantId], map: "order_items_business_id_variant_id_idx")
+  @@map("order_items")
+}
+
+model OrderHistory {
+  id         BigInt   @id @default(autoincrement())
+  businessId String   @map("business_id") @db.Uuid
+  orderId    String   @map("order_id") @db.Uuid
+  status     String
+  userId     String   @map("user_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  order Order @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  user  User  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([businessId, orderId])
+  @@index([userId], map: "order_history_user_id_idx")
+  @@map("order_history")
+}
+
+model Payment {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  orderId        String   @map("order_id") @db.Uuid
+  amountMinor    BigInt   @map("amount_minor")
+  method         String
+  heldByCourier  Boolean  @default(false) @map("held_by_courier")
+  remittedAt     DateTime? @map("remitted_at") @db.Timestamptz
+  userId         String   @map("user_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  order Order @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+  user  User  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, orderId])
+  @@index([userId], map: "payments_user_id_idx")
+  @@map("payments")
+}
+
+model Delivery {
+  businessId String @map("business_id") @db.Uuid
+  orderId    String @map("order_id") @db.Uuid
+  address    String
+  phone      String
+  provider   String @default("")
+  tracking   String @default("")
+  notes      String @default("")
+
+  order Order @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([businessId, orderId])
+  @@map("deliveries")
+}
+
+model Invoice {
+  businessId String   @map("business_id") @db.Uuid
+  orderId    String   @map("order_id") @db.Uuid
+  number     Int
+  snapshot   Json
+  tokenHash  String?  @map("token_hash")
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  order Order @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([businessId, orderId])
+  @@unique([businessId, number])
+  @@map("invoices")
+}
+
+model InvoiceCounter {
+  businessId String @id @map("business_id") @db.Uuid
+  last       Int
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("invoice_counters")
 }

@@ -1,11 +1,13 @@
 packages:
   - "apps/*"
   - "packages/*"
+
 allowBuilds:
-  "@prisma/engines": set this to true or false
-  argon2: set this to true or false
-  esbuild: set this to true or false
-  prisma: set this to true or false
+  "@prisma/engines": true
+  argon2: true
+  esbuild: false
+  prisma: true
+
 minimumReleaseAgeExclude:
   - "@fontsource/ibm-plex-sans-arabic@6.0.1"
   - "@fontsource/ibm-plex-sans@6.0.2"

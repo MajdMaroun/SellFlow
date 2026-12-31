@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 const { createOrder, transition } = await import('../../../dist/modules/orders/service.js');
-const { pool } = await import('../../../dist/modules/auth/session.js');
+const { pool, redis } = await import('../../../dist/modules/auth/session.js');
 const { withTenant } = await import('../../../dist/common/tenant/with-tenant.js');
 
 test('order totals and stock movement rules', async () => {
@@ -36,5 +36,6 @@ test('order totals and stock movement rules', async () => {
     assert.deepEqual(await stock(), { on_hand: 5, reserved: 0 });
   } finally {
     await pool.end();
+    await redis?.quit();
   }
 });

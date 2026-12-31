@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 const { adjustStock } = await import('../../../dist/modules/products/stock.js');
-const { pool } = await import('../../../dist/modules/auth/session.js');
+const { pool, redis } = await import('../../../dist/modules/auth/session.js');
 const { withTenant } = await import('../../../dist/common/tenant/with-tenant.js');
 
 test('concurrent stock changes stay correct and isolated', async () => {
@@ -28,5 +28,6 @@ test('concurrent stock changes stay correct and isolated', async () => {
     await assert.rejects(change(-1, randomUUID(), other), /Not Found/);
   } finally {
     await pool.end();
+    await redis?.quit();
   }
 });

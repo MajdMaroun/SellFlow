@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 process.env.APP_ORIGIN = 'http://localhost:3000';
 const { createApp } = await import('../../../dist/app.js');
-const { mailer, pool } = await import('../../../dist/modules/auth/session.js');
+const { mailer, pool, redis } = await import('../../../dist/modules/auth/session.js');
 
 test('register, verify, log in, onboard, reset password', async () => {
   let token = '';
@@ -31,7 +31,9 @@ test('register, verify, log in, onboard, reset password', async () => {
     assert.equal(await call('/auth/forgot-password', { email: who.email }), 202);
     assert.equal(await call('/auth/reset-password', { token, password: 'another-long-one' }), 204);
     assert.equal(await call('/auth/me'), 401);
-  } finally {
-    await app.close(); await pool.end();
-  }
+ } finally {
+  await app.close();
+  await pool.end();
+  await redis?.quit();
+}
 });

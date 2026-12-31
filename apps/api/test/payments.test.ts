@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 const { addPayment, remit } = await import('../../../dist/modules/payments/service.js');
-const { pool } = await import('../../../dist/modules/auth/session.js');
+const { pool, redis } = await import('../../../dist/modules/auth/session.js');
 const { withTenant } = await import('../../../dist/common/tenant/with-tenant.js');
 
 test('payments cannot exceed the total, repeat, or cross businesses', async () => {
@@ -27,5 +27,6 @@ test('payments cannot exceed the total, repeat, or cross businesses', async () =
     assert.deepEqual(row, { n: 1, r: 1 });
   } finally {
     await pool.end();
+    await redis?.quit();
   }
 });

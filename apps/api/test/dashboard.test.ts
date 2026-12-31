@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 const { dashboard } = await import('../../../dist/modules/dashboard/service.js');
 const { createOrder, transition } = await import('../../../dist/modules/orders/service.js');
-const { pool } = await import('../../../dist/modules/auth/session.js');
+const { pool, redis } = await import('../../../dist/modules/auth/session.js');
 const { withTenant } = await import('../../../dist/common/tenant/with-tenant.js');
 
 test('dashboard counts only shipped sales and hides money from employees', async () => {
@@ -27,5 +27,6 @@ test('dashboard counts only shipped sales and hides money from employees', async
     assert.equal('netSales' in (await tx((db) => dashboard(db, undefined, undefined, 1, false))), false);
   } finally {
     await pool.end();
+    await redis?.quit();
   }
 });

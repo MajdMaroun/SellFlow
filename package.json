@@ -4,20 +4,28 @@
   "type": "module",
   "scripts": {
     "db:migrate": "node --env-file=.env scripts/migrate.mjs",
-    "test": "tsc && node --env-file=.env --experimental-strip-types --test apps/api/test/*.test.ts",
+    "test": "tsc && node --test scripts/migrate.test.mjs && node --env-file=.env --experimental-strip-types --test --test-concurrency=1 apps/api/test/*.test.ts",
     "build": "tsc",
     "start": "node dist/main.js",
-    "dev:api": "tsc && node --env-file=.env dist/main.js"
+    "dev:api": "tsc && node --env-file=.env dist/main.js",
+    "contract:emit": "prisma contract emit"
   },
   "dependencies": {
     "@nestjs/common": "12.8.0",
     "@nestjs/core": "12.8.0",
     "@nestjs/platform-express": "12.8.0",
+    "@prisma/orm-family-sql": "8.0.1",
+    "@prisma/orm-framework": "8.0.1",
+    "@prisma/orm-postgres": "8.0.1",
+    "@prisma/orm-target-postgres": "8.0.1",
+    "@prisma/orm-toolchain": "8.0.1",
     "argon2": "0.45.3",
+    "dotenv": "^18.0.10",
     "ioredis": "6.2.0",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "temporal-polyfill": "1.0.8",
     "zod": "4.6.7"
   },
   "devDependencies": {
