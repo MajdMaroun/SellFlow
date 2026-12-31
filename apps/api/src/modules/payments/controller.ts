@@ -28,14 +28,39 @@ export class PaymentsController {
     const user = await currentUser(req);
     await authorize(user.id, req.headers['x-business-id'], 'payments.manage', (db) => remit(db, parse(id, orderId)));
   }
-  @Put('delivery') @HttpCode(204)
+   @Put('delivery') @HttpCode(204)
   async delivery(@Req() req: Request, @Param('id') orderId: string, @Body() body: unknown) {
     const user = await currentUser(req);
-    const d = parse(z.object({ address: text.min(3), phone: text.min(6), provider: text.default(''), tracking: text.default(''), notes: text.default('') }), body);
+    const idValue = parse(id, orderId);
+    const d = parse(z.object({
+      address: text.min(3),
+      phone: text.min(6),
+      provider: text.default(''),
+      tracking: text.default(''),
+      notes: text.default(''),
+    }), body);
+
     await authorize(user.id, req.headers['x-business-id'], 'orders.write', async (db, businessId) => {
-      if (!(await db.query('SELECT 1 FROM orders WHERE id=$1', [parse(id, orderId)])).rowCount) throw new NotFoundException();
-      await db.query(`INSERT INTO deliveries VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (business_id,order_id)
-        DO UPDATE SET address=$3, phone=$4, provider=$5, tracking=$6, notes=$7`, [businessId, orderId, d.address, d.phone, d.provider, d.tracking, d.notes]);
+      if (!(await db.query(
+        'SELECT 1 FROM orders WHERE id=$1 FOR UPDATE',
+        [idValue],
+      )).rowCount) {
+        throw new NotFoundException();
+      }
+
+      await db.query(
+        `INSERT INTO deliveries
+          (business_id,order_id,address,phone,provider,tracking,notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (business_id,order_id)
+         DO UPDATE SET
+           address=$3,
+           phone=$4,
+           provider=$5,
+           tracking=$6,
+           notes=$7`,
+        [businessId, idValue, d.address, d.phone, d.provider, d.tracking, d.notes],
+      );
     });
   }
 }

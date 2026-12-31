@@ -19,6 +19,15 @@ test('payments cannot exceed the total, repeat, or cross businesses', async () =
   try {
     const key = randomUUID();
     await Promise.all([pay(600, key), pay(600, key)]);
+    await assert.rejects(
+      pay(700, key),
+      /Idempotency key was already used/,
+    );
+
+    await assert.rejects(
+      tx((db) => remit(db, randomUUID())),
+      /Not Found/,
+    );
     await assert.rejects(pay(500), /outside/);
     await assert.rejects(pay(-700), /outside/);
     await assert.rejects(pay(100, randomUUID(), randomUUID()), /Not Found/);
