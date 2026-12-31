@@ -65,13 +65,49 @@ async function sendToken(
   const { token, tokenHash } = createToken();
 
   await pool.query(
-    `INSERT INTO auth_tokens (token_hash,user_id,type,expires_at)
-     VALUES ($1,$2,$3, now() + interval '1 hour')`,
+    `INSERT INTO auth_tokens (token_hash, user_id, type, expires_at)
+     VALUES ($1, $2, $3, now() + interval '1 hour')`,
     [tokenHash, userId, type],
   );
 
-  await mailer.send(to, type, token).catch((e) =>
-    console.error('Email failed:', e.message),
+  try {
+    await mailer.send(to, type, token);
+  } catch (error) {
+    try {
+      // Invalidate the failed token without requiring DELETE permission.
+      await pool.query(
+        `UPDATE auth_tokens
+         SET used_at = now()
+         WHERE token_hash = $1 AND used_at IS NULL`,
+        [tokenHash],
+      );
+    } catch (cleanupError) {
+      console.error('Failed to invalidate undelivered auth token:', {
+        type,
+        error: cleanupError instanceof Error
+          ? cleanupError.message
+          : 'Unknown cleanup error',
+      });
+    }
+
+    // Log the delivery failure without exposing account existence to the caller.
+    console.error('Transactional email delivery failed:', {
+      type,
+      error: error instanceof Error ? error.message : 'Unknown email error',
+    });
+
+    return;
+  }
+
+  // Invalidate previous links only after the new email was sent successfully.
+  await pool.query(
+    `UPDATE auth_tokens
+     SET used_at = now()
+     WHERE user_id = $1
+       AND type = $2
+       AND token_hash <> $3
+       AND used_at IS NULL`,
+    [userId, type, tokenHash],
   );
 }
 
