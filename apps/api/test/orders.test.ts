@@ -24,6 +24,7 @@ test('order totals and stock movement rules', async () => {
     assert.equal(first.id, retry.id);
     assert.equal((await one('SELECT total_minor FROM orders')).total_minor, '2800');
     const second = await order(3);
+    assert.equal(Number(second.number), Number(first.number) + 1);
     await Promise.all([move(first.id, 'CONFIRMED'), move(first.id, 'CONFIRMED')]);
     assert.deepEqual(await stock(), { on_hand: 5, reserved: 3 });
     await assert.rejects(move(second.id, 'CONFIRMED'), /available/);
