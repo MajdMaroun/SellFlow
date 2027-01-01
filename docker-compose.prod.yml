@@ -57,8 +57,7 @@ services:
       - sh
       - -c
       - |
-        psql "$$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1
-          -v app_password="$$APP_DB_PASSWORD" <<'SQL'
+        psql "$$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -v app_password="$$APP_DB_PASSWORD" <<'SQL'
         SELECT format(
           'CREATE ROLE sellflow_login LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS',
           :'app_password'
