@@ -37,23 +37,33 @@ function parse<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T> {
 
 const dummyHash = hashPassword(randomUUID());
 
-async function authTransaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
+async function authTransaction<T>(
+  fn: (db: PoolClient) => Promise<T>,
+): Promise<T> {
   const db = await pool.connect();
+  let destroyClient = false;
 
   try {
     await db.query('BEGIN');
+
     const result = await fn(db);
+
     await db.query('COMMIT');
     return result;
   } catch (error) {
     try {
       await db.query('ROLLBACK');
     } catch {
-      // Preserve the original transaction error.
+      destroyClient = true;
     }
+
     throw error;
   } finally {
-    db.release();
+    db.release(
+      destroyClient
+        ? new Error('Auth transaction rollback failed')
+        : undefined,
+    );
   }
 }
 
@@ -173,7 +183,10 @@ export class AppController {
       const id = await useToken(db, token, 'VERIFY_EMAIL');
 
       await db.query(
-        'UPDATE users SET email_verified_at = now() WHERE id=$1',
+        `UPDATE users
+       SET email_verified_at = now()
+       WHERE id = $1
+         AND email_verified_at IS NULL`,
         [id],
       );
     });
@@ -309,9 +322,11 @@ export class AppController {
   async myBusinesses(@Req() req: Request) {
     const user = await currentUser(req);
     const db = await pool.connect();
+    let destroyClient = false;
 
     try {
       await db.query('BEGIN');
+
       await db.query(
         "SELECT set_config('app.user_id', $1, true)",
         [user.id],
@@ -324,11 +339,20 @@ export class AppController {
 
       await db.query('COMMIT');
       return rows;
-    } catch (e) {
-      await db.query('ROLLBACK');
-      throw e;
+    } catch (error) {
+      try {
+        await db.query('ROLLBACK');
+      } catch {
+        destroyClient = true;
+      }
+
+      throw error;
     } finally {
-      db.release();
+      db.release(
+        destroyClient
+          ? new Error('Business lookup rollback failed')
+          : undefined,
+      );
     }
   }
 

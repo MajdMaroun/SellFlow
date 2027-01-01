@@ -36,3 +36,82 @@ test('passwords and tokens', async () => {
   const t = createToken();
   assert.equal(hashToken(t.token), t.tokenHash);
 });
+test('failed onboarding rolls back business and membership creation', async () => {
+  const businessId = randomUUID();
+  const userId = (await pool.query(
+    "INSERT INTO users (email,password_hash) VALUES ($1,'x') RETURNING id",
+    [`${randomUUID()}@example.com`],
+  )).rows[0].id;
+
+  const invalidActorId = randomUUID();
+
+  await assert.rejects(
+    withTenant(pool, businessId, async (db) => {
+      await db.query(
+        "INSERT INTO businesses (id,name,slug,country) VALUES ($1,'Rollback Shop',$2,'LB')",
+        [businessId, businessId],
+      );
+
+      await db.query(
+        "INSERT INTO memberships VALUES ($1,$2,'OWNER')",
+        [businessId, userId],
+      );
+
+      // Deliberately violate the audit_logs actor foreign key.
+      await db.query(
+        "INSERT INTO audit_logs (business_id,actor_id,action) VALUES ($1,$2,'business.created')",
+        [businessId, invalidActorId],
+      );
+    }),
+    /foreign key constraint/,
+  );
+
+  await withTenant(pool, businessId, async (db) => {
+    assert.equal(
+      (await db.query(
+        'SELECT id FROM businesses WHERE id=$1',
+        [businessId],
+      )).rowCount,
+      0,
+    );
+
+    assert.equal(
+      (await db.query(
+        'SELECT business_id FROM memberships WHERE business_id=$1',
+        [businessId],
+      )).rowCount,
+      0,
+    );
+
+    assert.equal(
+      (await db.query(
+        'SELECT id FROM audit_logs WHERE business_id=$1',
+        [businessId],
+      )).rowCount,
+      0,
+    );
+  });
+});
+test('failed tenant transaction does not leak tenant context', async () => {
+  const businessId = randomUUID();
+
+  await create(businessId);
+
+  await assert.rejects(
+    withTenant(pool, businessId, async (db) => {
+      await db.query('SELECT 1 / 0');
+    }),
+    /division by zero/,
+  );
+
+  // The pool has max: 1, so this checks the reused connection.
+  const result = await pool.query(
+    "SELECT current_setting('app.business_id', true) AS business_id",
+  );
+
+  assert.notEqual(result.rows[0].business_id, businessId);
+  assert.equal(
+    (await pool.query('SELECT * FROM businesses')).rowCount,
+    0,
+  );
+});
