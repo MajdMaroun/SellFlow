@@ -1,26 +1,54 @@
 name: CI
+
 on: [push, pull_request]
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+
     services:
       db:
         image: postgres:16
-        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: sellflow }
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: sellflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready"
+          --health-interval 5s
+          --health-retries 10
+
     env:
       ADMIN_DATABASE_URL: postgresql://postgres:ci@localhost:5432/sellflow
       DATABASE_URL: postgresql://sellflow_app:ci@localhost:5432/sellflow
+
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.31.0
+
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci
-      - run: npm run db:migrate
-      - run: psql "$ADMIN_DATABASE_URL" -c "ALTER ROLE sellflow_app LOGIN PASSWORD 'ci'"
-      - run: npm test
-      - run: npm ci && npm run build
-        working-directory: apps/web
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Configure application database role
+        run: psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE sellflow_app LOGIN PASSWORD 'ci'"
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build frontend
+        run: pnpm --dir apps/web build
