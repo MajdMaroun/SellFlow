@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@getbrevo/brevo':
+        specifier: ^6.5.0
+        version: 6.5.0
       '@nestjs/common':
         specifier: 12.8.0
         version: 12.8.0(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -407,6 +410,10 @@ packages:
 
   '@fontsource/ibm-plex-sans@6.0.2':
     resolution: {integrity: sha512-7s9OscetDjRxhxnKYTVwxU0tWCOy0vIY+NJITU1eKiPfGSNL/LXChlNDi4woQwtAVj8JH7Rl8B1ZAAWP96csNA==}
+
+  '@getbrevo/brevo@6.5.0':
+    resolution: {integrity: sha512-fFq6bdXeB+mq4Z7uu0vXvAPy+JQ/CoHSi/RGqmKLfP0nCA1HFQnCFXlNr/aajmoi71mUONsCtuNhvQaaZIV8mw==}
+    engines: {node: '>=18.0.0'}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3467,6 +3474,8 @@ snapshots:
   '@fontsource/ibm-plex-sans-arabic@6.0.1': {}
 
   '@fontsource/ibm-plex-sans@6.0.2': {}
+
+  '@getbrevo/brevo@6.5.0': {}
 
   '@img/colour@1.1.0':
     optional: true

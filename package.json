@@ -11,6 +11,7 @@
     "contract:emit": "prisma contract emit"
   },
   "dependencies": {
+    "@getbrevo/brevo": "^6.5.0",
     "@nestjs/common": "12.8.0",
     "@nestjs/core": "12.8.0",
     "@nestjs/platform-express": "12.8.0",
