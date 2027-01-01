@@ -1,39 +1,56 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: Build and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     services:
       db:
-        image: postgres:16
+        image: postgres:18
         env:
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: sellflow
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready"
+          --health-cmd "pg_isready -U postgres -d sellflow"
           --health-interval 5s
+          --health-timeout 5s
           --health-retries 10
 
     env:
+      CI: true
+      NEXT_TELEMETRY_DISABLED: 1
       ADMIN_DATABASE_URL: postgresql://postgres:ci@localhost:5432/sellflow
-      DATABASE_URL: postgresql://sellflow_app:ci@localhost:5432/sellflow
+      DATABASE_URL: postgresql://sellflow_login:ci@localhost:5432/sellflow
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
           version: 12.31.0
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
@@ -41,13 +58,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Create CI environment file
+        shell: bash
+        run: |
+          {
+            printf 'ADMIN_DATABASE_URL=%s\n' "$ADMIN_DATABASE_URL"
+            printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
+          } > .env
+
       - name: Run database migrations
         run: pnpm db:migrate
 
       - name: Configure application database role
-        run: psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE sellflow_app LOGIN PASSWORD 'ci'"
+        run: |
+          psql "$ADMIN_DATABASE_URL" \
+            -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE sellflow_login LOGIN PASSWORD 'ci'"
 
-      - name: Run tests
+      - name: Run backend tests
         run: pnpm test
 
       - name: Build frontend
