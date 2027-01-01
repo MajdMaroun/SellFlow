@@ -32,7 +32,7 @@ export async function addPayment(
   if (prior) {
     const matches =
       prior.order_id === orderId &&
-      Number(prior.amount_minor) === p.amountMinor &&
+      BigInt(prior.amount_minor) === BigInt(p.amountMinor) &&
       prior.method === p.method &&
       prior.held_by_courier === (p.heldByCourier && p.amountMinor > 0);
 
@@ -61,18 +61,21 @@ export async function addPayment(
     throw new BadRequestException('Order is closed');
   }
 
-  const paid = Number(
-    (
-      await db.query(
-        'SELECT coalesce(sum(amount_minor),0) s FROM payments WHERE order_id=$1',
-        [orderId],
-      )
-    ).rows[0].s,
-  );
+  // PostgreSQL BIGINT/NUMERIC values are handled as exact integers.
+  const paidRow = (
+    await db.query(
+      'SELECT coalesce(sum(amount_minor),0)::text AS paid FROM payments WHERE order_id=$1',
+      [orderId],
+    )
+  ).rows[0];
 
-  const after = paid + p.amountMinor;
+  const paid = BigInt(paidRow.paid);
+  const amount = BigInt(p.amountMinor);
+  const total = BigInt(order.total_minor);
 
-  if (after < 0 || after > Number(order.total_minor)) {
+  const after = paid + amount;
+
+  if (after < 0n || after > total) {
     throw new BadRequestException(
       'Amount is outside what is owed or paid',
     );

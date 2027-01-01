@@ -12,6 +12,8 @@ export const next: Record<string, string[]> = {
   RETURNED: [],
 };
 
+const BIGINT_MAX = 9223372036854775807n;
+
 export type NewOrder = {
   customerId: string;
   items: { variantId: string; quantity: number }[];
@@ -33,6 +35,21 @@ const history = (
     [businessId, orderId, status, userId],
   );
 
+function normalizedItems(
+  items: { variantId: string; quantity: number }[],
+) {
+  return [...items]
+    .map((item) => ({
+      variantId: item.variantId,
+      quantity: item.quantity,
+    }))
+    .sort(
+      (a, b) =>
+        a.variantId.localeCompare(b.variantId) ||
+        a.quantity - b.quantity,
+    );
+}
+
 /** Runs inside a tenant transaction. Prices always come from the database. */
 export async function createOrder(
   db: PoolClient,
@@ -46,14 +63,49 @@ export async function createOrder(
     [`${businessId}:${input.key}`],
   );
 
-  // Return the original order before allocating another order number.
-  const prior = await db.query(
-    'SELECT id, number FROM orders WHERE business_id=$1 AND idempotency_key=$2',
-    [businessId, input.key],
-  );
+  // Check whether this request was already processed.
+  const prior = (
+    await db.query(
+      `SELECT id, number, customer_id, discount_minor,
+              delivery_minor, notes
+       FROM orders
+       WHERE business_id=$1 AND idempotency_key=$2`,
+      [businessId, input.key],
+    )
+  ).rows[0];
 
-  if (prior.rows[0]) {
-    return prior.rows[0] as { id: string; number: number };
+  if (prior) {
+    const priorItems = (
+      await db.query(
+        `SELECT variant_id, quantity
+         FROM order_items
+         WHERE business_id=$1 AND order_id=$2
+         ORDER BY variant_id, quantity`,
+        [businessId, prior.id],
+      )
+    ).rows.map((item) => ({
+      variantId: item.variant_id as string,
+      quantity: Number(item.quantity),
+    }));
+
+    const sameItems =
+      JSON.stringify(normalizedItems(priorItems)) ===
+      JSON.stringify(normalizedItems(input.items));
+
+    const matches =
+      prior.customer_id === input.customerId &&
+      BigInt(prior.discount_minor) === BigInt(input.discountMinor) &&
+      BigInt(prior.delivery_minor) === BigInt(input.deliveryMinor) &&
+      prior.notes === input.notes &&
+      sameItems;
+
+    if (!matches) {
+      throw new BadRequestException(
+        'Idempotency key was already used for a different order',
+      );
+    }
+
+    return prior as { id: string; number: number };
   }
 
   // Allocate a number only for a genuinely new order.
@@ -75,12 +127,19 @@ export async function createOrder(
     throw new NotFoundException('Customer');
   }
 
-  const lines = [];
+  const lines: {
+    variantId: string;
+    quantity: number;
+    name: string;
+    price_minor: string;
+    cost_minor: string | null;
+  }[] = [];
 
   for (const item of input.items) {
     const v = (
       await db.query(
-        `SELECT p.name || ' ' || v.label AS name, v.price_minor, v.cost_minor
+        `SELECT p.name || ' ' || v.label AS name,
+                v.price_minor, v.cost_minor
          FROM variants v
          JOIN products p ON p.id = v.product_id
          WHERE v.id=$1 AND p.archived_at IS NULL`,
@@ -95,12 +154,22 @@ export async function createOrder(
     lines.push({ ...item, ...v });
   }
 
+  // Keep all monetary arithmetic exact.
   const subtotal = lines.reduce(
-    (sum, line) => sum + Number(line.price_minor) * line.quantity,
-    0,
+    (sum, line) =>
+      sum + BigInt(line.price_minor) * BigInt(line.quantity),
+    0n,
   );
 
-  if (input.discountMinor > subtotal) {
+  const discount = BigInt(input.discountMinor);
+  const delivery = BigInt(input.deliveryMinor);
+  const total = subtotal - discount + delivery;
+
+  if (subtotal > BIGINT_MAX || total > BIGINT_MAX) {
+    throw new BadRequestException('Order total exceeds supported limit');
+  }
+
+  if (discount > subtotal) {
     throw new BadRequestException('Discount exceeds subtotal');
   }
 
@@ -119,10 +188,10 @@ export async function createOrder(
         businessId,
         number,
         input.customerId,
-        subtotal,
-        input.discountMinor,
-        input.deliveryMinor,
-        subtotal - input.discountMinor + input.deliveryMinor,
+        subtotal.toString(),
+        discount.toString(),
+        delivery.toString(),
+        total.toString(),
         input.notes,
         input.key,
       ],
@@ -183,7 +252,6 @@ export async function transition(
 
   const held = ['CONFIRMED', 'PREPARING', 'READY'].includes(from);
 
-  // Sorted by variant so two orders cannot deadlock.
   const items = (
     await db.query(
       `SELECT variant_id, sum(quantity)::int AS q

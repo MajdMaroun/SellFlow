@@ -24,8 +24,8 @@ export class OrdersController {
     return authorize(user.id, req.headers['x-business-id'], 'orders.read', async (db) => (await db.query(
       `SELECT o.id, o.number, o.status, o.currency, o.total_minor AS "totalMinor", o.created_at AS "createdAt", c.full_name AS customer,
        (SELECT json_agg(json_build_object('name', i.name, 'quantity', i.quantity)) FROM order_items i WHERE i.order_id = o.id) AS items
-       , (SELECT coalesce(sum(amount_minor),0)::float8 FROM payments p WHERE p.order_id = o.id) AS paid
-       , (SELECT coalesce(sum(amount_minor),0)::float8 FROM payments p WHERE p.order_id = o.id AND held_by_courier AND remitted_at IS NULL) AS held
+       , (SELECT coalesce(sum(amount_minor),0)::text FROM payments p WHERE p.order_id = o.id) AS paid
+       , (SELECT coalesce(sum(amount_minor),0)::text FROM payments p WHERE p.order_id = o.id AND held_by_courier AND remitted_at IS NULL) AS held
        , (SELECT row_to_json(d) FROM deliveries d WHERE d.order_id = o.id) AS delivery
        FROM orders o JOIN customers c ON c.id = o.customer_id WHERE $1::text IS NULL OR o.status = $1
        ORDER BY o.number DESC LIMIT 25 OFFSET $2`, [q.status ?? null, (q.page - 1) * 25])).rows);

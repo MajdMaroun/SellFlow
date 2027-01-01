@@ -23,7 +23,7 @@ export async function shareInvoice(db: PoolClient, businessId: string, orderId: 
 
 export async function readInvoice(db: PoolClient, token: string) {
   const { rows } = await db.query(`SELECT i.number, i.snapshot, i.created_at AS "issuedAt", o.status,
-      (SELECT coalesce(sum(amount_minor),0)::float8 FROM payments p WHERE p.order_id = o.id) AS paid
+      (SELECT coalesce(sum(amount_minor),0)::text FROM payments p WHERE p.order_id = o.id) AS paid
     FROM invoices i JOIN orders o ON o.id = i.order_id WHERE i.token_hash=$1 AND i.expires_at > now()`, [hashToken(token)]);
   if (!rows[0]) throw new NotFoundException();
   return rows[0];

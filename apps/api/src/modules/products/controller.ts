@@ -12,7 +12,9 @@ const NewProduct = z.object({
   variants: z.array(z.object({ sku: z.string().trim().min(1).max(60), label: z.string().max(60).default(''),
     priceMinor: money, costMinor: money.optional(), lowStockAt: z.number().int().min(0).max(1e6).default(0) })).min(1).max(50),
 });
-const Adjustment = z.object({ variantId: z.string().uuid(), change: z.number().int().min(-1e6).max(1e6),
+const Adjustment = z.object({
+  variantId: z.string().uuid(),
+  change: z.number().int().min(-1e6).max(1e6).refine((n) => n !== 0),
   reason: z.string().trim().min(2).max(200), key: z.string().uuid() });
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
   const r = schema.safeParse(value);
