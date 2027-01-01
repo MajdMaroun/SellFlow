@@ -58,6 +58,26 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Create database roles
+        run: |
+          psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sellflow_app') THEN
+              CREATE ROLE sellflow_app NOLOGIN;
+            END IF;
+
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sellflow_login') THEN
+              CREATE ROLE sellflow_login LOGIN PASSWORD 'ci';
+            END IF;
+          END
+          $$;
+
+          ALTER ROLE sellflow_app NOLOGIN;
+          ALTER ROLE sellflow_login LOGIN PASSWORD 'ci';
+          GRANT sellflow_app TO sellflow_login;
+          SQL
+
       - name: Create CI environment file
         shell: bash
         run: |
@@ -68,12 +88,6 @@ jobs:
 
       - name: Run database migrations
         run: pnpm db:migrate
-
-      - name: Configure application database role
-        run: |
-          psql "$ADMIN_DATABASE_URL" \
-            -v ON_ERROR_STOP=1 \
-            -c "ALTER ROLE sellflow_login LOGIN PASSWORD 'ci'"
 
       - name: Run backend tests
         run: pnpm test
