@@ -27,7 +27,7 @@ services:
     networks:
       - backend
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping 2>/dev/null | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -44,6 +44,44 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - backend
+
+  db-role:
+    image: postgres:18
+    restart: "no"
+    environment:
+      ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:?ADMIN_DATABASE_URL required}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD required}
+    command:
+      - sh
+      - -c
+      - |
+        psql "$$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1
+          -v app_password="$$APP_DB_PASSWORD" <<'SQL'
+        SELECT format(
+          'CREATE ROLE sellflow_login LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS',
+          :'app_password'
+        )
+        WHERE NOT EXISTS (
+          SELECT FROM pg_roles WHERE rolname = 'sellflow_login'
+        )
+        \gexec
+
+        ALTER ROLE sellflow_login
+          LOGIN
+          PASSWORD :'app_password'
+          NOSUPERUSER
+          NOCREATEDB
+          NOCREATEROLE
+          INHERIT
+          NOBYPASSRLS;
+
+        GRANT sellflow_app TO sellflow_login;
+        SQL
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     networks:
       - backend
 
@@ -64,7 +102,7 @@ services:
       BREVO_SENDER_NAME: ${BREVO_SENDER_NAME}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
     depends_on:
-      migrate:
+      db-role:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
