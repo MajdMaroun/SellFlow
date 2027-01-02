@@ -23,6 +23,7 @@
     "argon2": "0.45.3",
     "dotenv": "^18.0.10",
     "ioredis": "6.2.0",
+    "nodemailer": "^11.4.1",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "8.23.1",
     "autocannon": "9.0.0",
     "prisma": "8.0.1",

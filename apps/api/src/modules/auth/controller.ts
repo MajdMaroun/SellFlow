@@ -291,7 +291,19 @@ export class AppController {
   @Post('auth/reset-password')
   @HttpCode(204)
   async reset(@Body() body: unknown) {
-    const data = parse(Token.extend({ password }), body);
+    const data = parse(
+      Token.extend({
+        password,
+        confirmPassword: password,
+      }).refine(
+        (value) => value.password === value.confirmPassword,
+        {
+          message: 'Passwords do not match',
+          path: ['confirmPassword'],
+        },
+      ),
+      body,
+    );
     const passwordHash = await hashPassword(data.password);
 
     await authTransaction(async (db) => {
